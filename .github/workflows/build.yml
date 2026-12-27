@@ -41,12 +41,9 @@ jobs:
 
       - name: Install Android SDK Build-Tools 34.0.0
         run: |
-          mkdir -p ~/.buildozer/android/platform/android-sdk/cmdline-tools
-          wget -q https://google.com -O cmdline-tools.zip
-          unzip -q cmdline-tools.zip -d ~/.buildozer/android/platform/android-sdk/cmdline-tools
-          mv ~/.buildozer/android/platform/android-sdk/cmdline-tools/cmdline-tools ~/.buildozer/android/platform/android-sdk/cmdline-tools/latest
-          rm cmdline-tools.zip
-          yes | ~/.buildozer/android/platform/android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=$HOME/.buildozer/android/platform/android-sdk "platform-tools" "platforms;android-33" "build-tools;34.0.0"
+          mkdir -p ~/.buildozer/android/platform/android-sdk
+          SDKMANAGER=$(find /usr/local/lib/android/sdk -name sdkmanager | head -n 1)
+          yes | "$SDKMANAGER" --sdk_root=$HOME/.buildozer/android/platform/android-sdk "platform-tools" "platforms;android-33" "build-tools;34.0.0"
 
       - name: Install Buildozer and Cython
         run: |
