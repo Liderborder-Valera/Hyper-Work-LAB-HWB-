@@ -1,255 +1,92 @@
-import webview
-import json
-import os
-from urllib.parse import urlparse
+from kivy.app import App
+from kivy.uix.widget import Widget
+from kivy.clock import Clock
+from jnius import autoclass
 
-CONFIG_FILE = "hwl_portals.json"
+WebView = autoclass('android.webkit.WebView')
+WebViewClient = autoclass('android.webkit.WebViewClient')
+activity = autoclass('org.kivy.android.PythonActivity').mActivity
 
-DEFAULT_PORTALS = [
-    {"title": "YouTube TV", "url": "https://youtube.com", "color": "#FF0000"},
-    {"title": "VK Видео", "url": "https://vk.com", "color": "#0077FF"},
-    {"title": "RuTube", "url": "https://rutube.ru", "color": "#00A8E8"},
-    {"title": "Web Поиск", "url": "https://ya.ru", "color": "#FFCC00"},
-]
-
-def load_portals():
-    if os.path.exists(CONFIG_FILE):
-        try:
-            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return list(DEFAULT_PORTALS)
-    return list(DEFAULT_PORTALS)
-
-def save_portals(portals):
-    with open(CONFIG_FILE, "w", encoding="utf-8") as f:
-        json.dump(portals, f, ensure_ascii=False, indent=4)
-
-class HWLApi:
-    def __init__(self):
-        self.window = None
-
-    def get_portals(self):
-        return load_portals()
-
-    def add_portal(self, title, url):
-        portals = load_portals()
-        url = url.strip()
-        if not url.startswith(("http://", "https://")):
-            url = "https://" + url
-        portals.append({
-            "title": title.strip(),
-            "url": url,
-            "color": "#58A6FF"
-        })
-        save_portals(portals)
-        return portals
-
-    def delete_portal(self, index):
-        portals = load_portals()
-        if 0 <= index < len(portals):
-            portals.pop(index)
-            save_portals(portals)
-        return portals
-
-    def open_portal(self, title, url):
-        # Создаём дочернее окно-плеер HWL для сайта, чтобы сохранить кнопку возврата
-        webview.create_window(
-            f"HyperWork Lab — {title}",
-            url,
-            width=1150,
-            height=720,
-            background_color="#0D1117"
-        )
-
-HTML_UI = """
+HTML_CONTENT = """
 <!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
-  body {
-    background-color: #0D1117;
-    color: #FFFFFF;
-    padding: 20px;
-    user-select: none;
-  }
-  .header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding-bottom: 15px;
-    border-bottom: 1px solid #30363D;
-    margin-bottom: 20px;
-  }
-  .logo-box { display: flex; align-items: center; gap: 12px; }
-  .logo-icon {
-    width: 38px; height: 38px;
-    background: linear-gradient(135deg, #58A6FF, #1F6FEB);
-    border-radius: 10px;
-    display: flex; align-items: center; justify-content: center;
-    font-weight: bold; font-size: 18px;
-  }
-  .title { font-size: 20px; font-weight: 700; }
-  .subtitle { font-size: 12px; color: #8B949E; }
-  .add-btn {
-    background: #238636;
-    color: white;
-    border: none;
-    padding: 10px 16px;
-    border-radius: 10px;
-    font-size: 14px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: 0.2s;
-  }
-  .add-btn:hover { background: #2EA043; }
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-    gap: 14px;
-  }
-  .card {
-    background: #161B22;
-    border: 1px solid #30363D;
-    border-radius: 16px;
-    padding: 16px;
-    height: 150px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    cursor: pointer;
-    transition: transform 0.15s, border-color 0.15s, background 0.15s;
-    position: relative;
-  }
-  .card:hover {
-    transform: translateY(-3px);
-    border-color: #58A6FF;
-    background: #1C2128;
-  }
-  .card-top {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-  }
-  .favicon-wrap {
-    width: 46px; height: 46px;
-    background: #21262D;
-    border-radius: 12px;
-    display: flex; align-items: center; justify-content: center;
-    overflow: hidden;
-  }
-  .favicon-wrap img { width: 32px; height: 32px; object-fit: contain; }
-  .fallback-letter { font-size: 20px; font-weight: bold; color: #58A6FF; }
-  .del-btn {
-    background: transparent;
-    border: none;
-    color: #8B949E;
-    font-size: 16px;
-    cursor: pointer;
-    padding: 4px 8px;
-    border-radius: 6px;
-  }
-  .del-btn:hover { color: #FF7B72; background: rgba(255,123,114,0.1); }
-  .card-title { font-size: 16px; font-weight: 600; margin-bottom: 3px; }
-  .card-url {
-    font-size: 11px;
-    color: #8B949E;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  /* Модальное окно */
-  .modal-bg {
-    display: none;
-    position: fixed; inset: 0;
-    background: rgba(0,0,0,0.75);
-    align-items: center; justify-content: center;
-  }
-  .modal {
-    background: #161B22;
-    border: 1px solid #30363D;
-    border-radius: 16px;
-    padding: 20px;
-    width: 340px;
-  }
-  .modal h3 { margin-bottom: 14px; font-size: 18px; }
-  .modal input {
-    width: 100%;
-    padding: 10px 12px;
-    margin-bottom: 12px;
-    border-radius: 8px;
-    border: 1px solid #30363D;
-    background: #0D1117;
-    color: white;
-    font-size: 14px;
-  }
-  .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
-  .btn-cancel {
-    background: #21262D; color: #C9D1D9;
-    border: none; padding: 8px 14px; border-radius: 8px; cursor: pointer;
-  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }
+  body { background: #0D1117; color: #FFF; padding: 16px; }
+  .header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 14px; border-bottom: 1px solid #30363D; margin-bottom: 16px; }
+  .title { font-size: 20px; font-weight: bold; color: #58A6FF; }
+  .add-btn { background: #238636; color: #FFF; border: none; padding: 8px 14px; border-radius: 10px; font-size: 14px; font-weight: bold; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .card { background: #161B22; border: 1px solid #30363D; border-radius: 14px; padding: 14px; height: 135px; display: flex; flex-direction: column; justify-content: space-between; }
+  .card-top { display: flex; justify-content: space-between; align-items: center; }
+  .icon-box { width: 40px; height: 40px; background: #21262D; border-radius: 10px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .icon-box img { width: 28px; height: 28px; object-fit: contain; }
+  .fallback-letter { font-size: 18px; font-weight: bold; color: #58A6FF; }
+  .del-btn { background: none; border: none; color: #8B949E; font-size: 16px; padding: 4px; }
+  .card-title { font-size: 15px; font-weight: bold; }
+  .card-url { font-size: 10px; color: #8B949E; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.8); align-items: center; justify-content: center; padding: 20px; }
+  .modal { background: #161B22; border: 1px solid #30363D; border-radius: 16px; padding: 18px; width: 100%; max-width: 340px; }
+  .modal input { width: 100%; padding: 10px; margin: 8px 0; border-radius: 8px; border: 1px solid #30363D; background: #0D1117; color: #FFF; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 10px; }
 </style>
 </head>
 <body>
-
 <div class="header">
-  <div class="logo-box">
-    <div class="logo-icon">HWL</div>
-    <div>
-      <div class="title">HyperWork Lab</div>
-      <div class="subtitle">Media Station Launcher</div>
-    </div>
-  </div>
-  <button class="add-btn" onclick="openModal()">+ Добавить</button>
+  <div class="title">HyperWork Lab</div>
+  <button class="add-btn" onclick="openModal()">+ Портал</button>
 </div>
-
 <div class="grid" id="grid"></div>
 
 <div class="modal-bg" id="modal">
   <div class="modal">
-    <h3>Start Parameter (URL)</h3>
-    <input type="text" id="pName" placeholder="Название (например: Кинопоиск)">
-    <input type="text" id="pUrl" placeholder="Ссылка (https://...)">
+    <h3>Добавить Start Parameter</h3>
+    <input type="text" id="pName" placeholder="Название">
+    <input type="text" id="pUrl" placeholder="https://...">
     <div class="modal-actions">
-      <button class="btn-cancel" onclick="closeModal()">Отмена</button>
-      <button class="add-btn" onclick="savePortal()">Сохранить</button>
+      <button onclick="closeModal()" style="background:#21262D;color:#FFF;border:none;padding:8px 12px;border-radius:8px;">Отмена</button>
+      <button onclick="savePortal()" class="add-btn">Сохранить</button>
     </div>
   </div>
 </div>
 
 <script>
-  function getDomain(url) {
-    try {
-      return new URL(url).hostname.replace(/^www\./, '');
-    } catch (e) {
-      return '';
-    }
+  const DEFAULT_PORTALS = [
+    {title: "YouTube TV", url: "https://youtube.com"},
+    {title: "VK Видео", url: "https://vk.com"},
+    {title: "RuTube", url: "https://rutube.ru"},
+    {title: "Web Поиск", url: "https://ya.ru"}
+  ];
+
+  function getPortals() {
+    const saved = localStorage.getItem('hwl_portals');
+    return saved ? JSON.parse(saved) : DEFAULT_PORTALS;
   }
 
-  function render(portals) {
+  function render() {
+    const list = getPortals();
     const grid = document.getElementById('grid');
     grid.innerHTML = '';
-    portals.forEach((item, idx) => {
-      const domain = getDomain(item.url);
-      const iconUrl = domain ? `https://yandex.net{domain}?size=120` : '';
+    list.forEach((item, i) => {
+      let domain = '';
+      try { domain = new URL(item.url).hostname.replace(/^www\./, ''); } catch(e) {}
+      const iconUrl = domain ? 'https://yandex.net' + domain + '?size=120' : '';
       const firstLetter = (item.title || 'W')[0].toUpperCase();
-
       const card = document.createElement('div');
       card.className = 'card';
-      card.onclick = () => window.pywebview.api.open_portal(item.title, item.url);
-
+      card.onclick = () => { window.location.href = item.url; };
       card.innerHTML = `
         <div class="card-top">
-          <div class="favicon-wrap">
+          <div class="icon-box">
             ${iconUrl
               ? `<img src="${iconUrl}" onerror="this.outerHTML='<span class=fallback-letter>${firstLetter}</span>'">`
               : `<span class="fallback-letter">${firstLetter}</span>`
             }
           </div>
-          <button class="del-btn" title="Удалить" onclick="event.stopPropagation(); delPortal(${idx})">✕</button>
+          <button class="del-btn" onclick="event.stopPropagation(); delPortal(${i})">✕</button>
         </div>
         <div>
           <div class="card-title">${item.title}</div>
@@ -263,40 +100,46 @@ HTML_UI = """
   function openModal() { document.getElementById('modal').style.display = 'flex'; }
   function closeModal() { document.getElementById('modal').style.display = 'none'; }
 
-  async function savePortal() {
-    const title = document.getElementById('pName').value;
-    const url = document.getElementById('pUrl').value;
+  function savePortal() {
+    const title = document.getElementById('pName').value.trim();
+    let url = document.getElementById('pUrl').value.trim();
     if (!title || !url) return;
-    const updated = await window.pywebview.api.add_portal(title, url);
+    if (!url.startsWith('http')) url = 'https://' + url;
+    const list = getPortals();
+    list.push({title, url});
+    localStorage.setItem('hwl_portals', JSON.stringify(list));
     document.getElementById('pName').value = '';
     document.getElementById('pUrl').value = '';
     closeModal();
-    render(updated);
+    render();
   }
 
-  async function delPortal(idx) {
-    const updated = await window.pywebview.api.delete_portal(idx);
-    render(updated);
+  function delPortal(i) {
+    const list = getPortals();
+    list.splice(i, 1);
+    localStorage.setItem('hwl_portals', JSON.stringify(list));
+    render();
   }
 
-  window.addEventListener('pywebviewready', async () => {
-    const portals = await window.pywebview.api.get_portals();
-    render(portals);
-  });
+  render();
 </script>
 </body>
 </html>
 """
 
-if __name__ == "__main__":
-    api = HWLApi()
-    window = webview.create_window(
-        "HyperWork Lab (HWL)",
-        html=HTML_UI,
-        js_api=api,
-        width=440,
-        height=760,
-        background_color="#0D1117"
-    )
-    api.window = window
-    webview.start()
+class HWLApp(App):
+    def build(self):
+        Clock.schedule_once(self.create_webview, 0)
+        return Widget()
+
+    def create_webview(self, *args):
+        webview = WebView(activity)
+        settings = webview.getSettings()
+        settings.setJavaScriptEnabled(True)
+        settings.setDomStorageEnabled(True)
+        webview.setWebViewClient(WebViewClient())
+        webview.loadDataWithBaseURL("https://hwl.local", HTML_CONTENT, "text/html", "UTF-8", None)
+        activity.setContentView(webview)
+
+if __name__ == '__main__':
+    HWLApp().run()
